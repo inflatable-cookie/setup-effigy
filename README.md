@@ -10,7 +10,7 @@ steps:
   - uses: inflatable-cookie/setup-effigy@v1
     with:
       version: '0.2.3'
-  - run: effigy test --repo .
+  - run: effigy test
 ```
 
 ## Inputs
@@ -59,7 +59,7 @@ jobs:
       - uses: inflatable-cookie/setup-effigy@v1
         with:
           version: '0.2.3'
-      - run: effigy test --repo .
+      - run: effigy test
 ```
 
 ## License
