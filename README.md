@@ -9,7 +9,7 @@ steps:
   - uses: actions/checkout@v4
   - uses: inflatable-cookie/setup-effigy@v1
     with:
-      version: '0.2.3'
+      version: '0.2.7'
   - run: effigy test
 ```
 
@@ -17,7 +17,7 @@ steps:
 
 | Name | Required | Default | Description |
 |------|----------|---------|-------------|
-| `version` | Yes | — | Effigy version to install (e.g. `0.2.3`) |
+| `version` | Yes | — | Effigy version to install (e.g. `0.2.7`) |
 | `token` | No | `github.token` | GitHub token for downloading release assets |
 
 ## Outputs
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: inflatable-cookie/setup-effigy@v1
         with:
-          version: '0.2.3'
+          version: '0.2.7'
       - run: effigy test
 ```
 
