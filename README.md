@@ -36,6 +36,9 @@ steps:
 | macOS | ARM64 (Apple Silicon) | `aarch64-apple-darwin` |
 | macOS | x86_64 (Intel) | `x86_64-apple-darwin` |
 
+Linux note: the downloaded GNU/Linux binaries are built on an Ubuntu 22.04
+baseline and target `glibc >= 2.35`.
+
 ## Caching
 
 The downloaded binary is cached using `actions/cache@v4` with key
