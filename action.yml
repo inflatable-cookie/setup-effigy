@@ -8,17 +8,18 @@ branding:
 
 inputs:
   version:
-    description: 'Effigy version to install (e.g. 0.2.7)'
-    required: true
+    description: "Effigy version to install (e.g. '0.17.0', 'v0.17.0', or 'latest')"
+    required: false
+    default: 'latest'
   token:
-    description: 'GitHub token for downloading release assets'
+    description: 'GitHub token for GitHub API requests and downloading release assets'
     required: false
     default: ${{ github.token }}
 
 outputs:
   version:
-    description: 'The installed Effigy version'
-    value: ${{ inputs.version }}
+    description: 'The resolved Effigy version installed'
+    value: ${{ steps.version.outputs.resolved }}
   cache-hit:
     description: 'Whether the binary was restored from cache'
     value: ${{ steps.cache.outputs.cache-hit }}
@@ -26,10 +27,57 @@ outputs:
 runs:
   using: 'composite'
   steps:
+    - name: Resolve version
+      id: version
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        raw="$(printf '%s' "${INPUT_VERSION}" | tr -d '[:space:]')"
+        if [[ -z "${raw}" || "${raw}" == "latest" || "${raw}" == "LATEST" ]]; then
+          api_url="https://api.github.com/repos/inflatable-cookie/effigy/releases/latest"
+          curl_args=(
+            -fsSL
+            -H "Accept: application/vnd.github+json"
+            -H "X-GitHub-Api-Version: 2022-11-28"
+          )
+          if [[ -n "${GH_TOKEN}" ]]; then
+            curl_args+=(-H "Authorization: Bearer ${GH_TOKEN}")
+          fi
+          response="$(curl "${curl_args[@]}" "${api_url}")" || {
+            echo "::error::Failed to resolve latest Effigy release from ${api_url}"
+            exit 1
+          }
+          if command -v jq >/dev/null 2>&1; then
+            tag="$(printf '%s' "${response}" | jq -r '.tag_name // empty')"
+          else
+            tag="$(printf '%s' "${response}" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+          fi
+          if [[ -z "${tag}" ]]; then
+            echo "::error::Latest Effigy release response did not contain a tag_name"
+            exit 1
+          fi
+          resolved="${tag#v}"
+          echo "Resolved latest Effigy version: v${resolved}"
+        else
+          resolved="${raw#v}"
+        fi
+
+        if [[ ! "${resolved}" =~ ^[0-9A-Za-z._+-]+$ ]]; then
+          echo "::error::Invalid Effigy version: ${resolved}"
+          exit 1
+        fi
+        echo "resolved=${resolved}" >> "$GITHUB_OUTPUT"
+
     - name: Detect platform
       id: platform
       shell: bash
+      env:
+        RESOLVED_VERSION: ${{ steps.version.outputs.resolved }}
       run: |
+        set -euo pipefail
         TOOL_CACHE="${RUNNER_TOOL_CACHE:-${HOME}/.effigy-cache}"
         case "${{ runner.os }}-${{ runner.arch }}" in
           Linux-X64)    triple="x86_64-unknown-linux-gnu" ;;
@@ -42,7 +90,7 @@ runs:
             ;;
         esac
         echo "triple=${triple}" >> "$GITHUB_OUTPUT"
-        echo "install-dir=${TOOL_CACHE}/effigy/${{ inputs.version }}/${triple}" >> "$GITHUB_OUTPUT"
+        echo "install-dir=${TOOL_CACHE}/effigy/${RESOLVED_VERSION}/${triple}" >> "$GITHUB_OUTPUT"
 
     - name: Create install directory
       shell: bash
@@ -53,25 +101,30 @@ runs:
       uses: actions/cache@v4
       with:
         path: ${{ steps.platform.outputs.install-dir }}
-        key: effigy-${{ inputs.version }}-${{ steps.platform.outputs.triple }}
+        key: effigy-${{ steps.version.outputs.resolved }}-${{ steps.platform.outputs.triple }}
 
     - name: Download Effigy binary
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
+        RESOLVED_VERSION: ${{ steps.version.outputs.resolved }}
+        TRIPLE: ${{ steps.platform.outputs.triple }}
+        INSTALL_DIR: ${{ steps.platform.outputs.install-dir }}
       run: |
-        url="https://github.com/inflatable-cookie/effigy/releases/download/v${{ inputs.version }}/effigy-${{ steps.platform.outputs.triple }}"
-        echo "Downloading effigy v${{ inputs.version }} for ${{ steps.platform.outputs.triple }}"
-        curl -fsSL \
-          -H "Authorization: token ${GH_TOKEN}" \
-          -o "${{ steps.platform.outputs.install-dir }}/effigy" \
-          "${url}" || {
-          echo "::error::Failed to download effigy v${{ inputs.version }} for ${{ steps.platform.outputs.triple }}"
-          echo "::error::Check that the version exists at https://github.com/inflatable-cookie/effigy/releases/tag/v${{ inputs.version }}"
+        set -euo pipefail
+        url="https://github.com/inflatable-cookie/effigy/releases/download/v${RESOLVED_VERSION}/effigy-${TRIPLE}"
+        echo "Downloading effigy v${RESOLVED_VERSION} for ${TRIPLE}"
+        curl_args=(-fsSL -o "${INSTALL_DIR}/effigy")
+        if [[ -n "${GH_TOKEN}" ]]; then
+          curl_args+=(-H "Authorization: Bearer ${GH_TOKEN}")
+        fi
+        curl "${curl_args[@]}" "${url}" || {
+          echo "::error::Failed to download effigy v${RESOLVED_VERSION} for ${TRIPLE}"
+          echo "::error::Check that the version exists at https://github.com/inflatable-cookie/effigy/releases/tag/v${RESOLVED_VERSION}"
           exit 1
         }
-        chmod +x "${{ steps.platform.outputs.install-dir }}/effigy"
+        chmod +x "${INSTALL_DIR}/effigy"
 
     - name: Add to PATH
       shell: bash
@@ -79,7 +132,11 @@ runs:
 
     - name: Verify installation
       shell: bash
+      env:
+        RESOLVED_VERSION: ${{ steps.version.outputs.resolved }}
+        INSTALL_DIR: ${{ steps.platform.outputs.install-dir }}
       run: |
-        chmod +x "${{ steps.platform.outputs.install-dir }}/effigy"
-        "${{ steps.platform.outputs.install-dir }}/effigy" --help > /dev/null
-        echo "Effigy v${{ inputs.version }} installed successfully"
+        set -euo pipefail
+        chmod +x "${INSTALL_DIR}/effigy"
+        "${INSTALL_DIR}/effigy" --help > /dev/null
+        echo "Effigy v${RESOLVED_VERSION} installed successfully"
